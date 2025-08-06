@@ -1,0 +1,172 @@
+✅ Task 1: Webhook Payload Processor (Node.js + MongoDB)
+This will:
+
+Read sample JSON payloads from a folder
+
+Insert new messages
+
+Update message statuses
+
+🔧 1. Project Setup
+Install dependencies
+bash
+Copy
+Edit
+mkdir whatsapp-webhook-backend
+cd whatsapp-webhook-backend
+npm init -y
+npm install express mongoose dotenv body-parser
+📁 2. Project Structure
+bash
+Copy
+Edit
+whatsapp-webhook-backend/
+│
+├── payloads/               # Place your sample JSON files here
+├── .env
+├── server.js
+├── db.js
+└── processPayloads.js
+📄 3. .env
+env
+Copy
+Edit
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/whatsapp?retryWrites=true&w=majority
+PORT=5000
+📄 4. db.js
+js
+Copy
+Edit
+const mongoose = require('mongoose');
+
+const connectDB = async () => {
+  try {
+    await mongoose.connect(process.env.MONGODB_URI, {
+      useNewUrlParser: true,
+      useUnifiedTopology: true,
+    });
+    console.log('MongoDB Connected');
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+};
+
+module.exports = connectDB;
+📄 5. server.js (Express Server for APIs)
+js
+Copy
+Edit
+require('dotenv').config();
+const express = require('express');
+const bodyParser = require('body-parser');
+const connectDB = require('./db');
+const Message = require('./models/Message');
+
+const app = express();
+app.use(bodyParser.json());
+connectDB();
+
+// Basic test API
+app.get('/', (req, res) => {
+  res.send('WhatsApp Webhook Backend Running');
+});
+
+// Add more APIs later...
+
+const PORT = process.env.PORT || 5000;
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+📄 6. models/Message.js
+js
+Copy
+Edit
+const mongoose = require('mongoose');
+
+const MessageSchema = new mongoose.Schema({
+  id: String,
+  meta_msg_id: String,
+  wa_id: String,
+  name: String,
+  timestamp: String,
+  type: String,
+  text: String,
+  status: { type: String, default: "sent" }, // sent, delivered, read
+});
+
+module.exports = mongoose.model('Message', MessageSchema);
+📄 7. processPayloads.js – Main Webhook Simulator
+js
+Copy
+Edit
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
+const mongoose = require('mongoose');
+const Message = require('./models/Message');
+
+dotenv.config();
+const payloadDir = path.join(__dirname, 'payloads');
+
+async function processPayloads() {
+  await mongoose.connect(process.env.MONGODB_URI, {
+    useNewUrlParser: true,
+    useUnifiedTopology: true
+  });
+
+  const files = fs.readdirSync(payloadDir).filter(f => f.endsWith('.json'));
+
+  for (const file of files) {
+    const data = JSON.parse(fs.readFileSync(path.join(payloadDir, file), 'utf-8'));
+    
+    const entry = data.entry?.[0];
+    if (!entry) continue;
+
+    for (const change of entry.changes || []) {
+      const value = change.value;
+
+      if (value.messages) {
+        for (const msg of value.messages) {
+          const meta = value?.metadata;
+          await Message.create({
+            id: msg.id,
+            meta_msg_id: msg.context?.id || msg.id,
+            wa_id: msg.from,
+            name: meta?.display_phone_number || '',
+            timestamp: msg.timestamp,
+            type: msg.type,
+            text: msg.text?.body || '',
+            status: 'sent',
+          });
+          console.log(`Inserted message: ${msg.id}`);
+        }
+      }
+
+      if (value.statuses) {
+        for (const status of value.statuses) {
+          await Message.findOneAndUpdate(
+            { id: status.id },
+            { $set: { status: status.status } },
+            { new: true }
+          );
+          console.log(`Updated status: ${status.id} → ${status.status}`);
+        }
+      }
+    }
+  }
+
+  console.log("✅ Finished processing payloads");
+  process.exit();
+}
+
+processPayloads();
+✅ How to Run
+Add sample .json files in the /payloads folder.
+
+Run:
+
+bash
+Copy
+Edit
+node processPayloads.js
+🔜 Next Steps
+Once this is working, the next step is to create the frontend chat interface (React or Next.js), and connect it via API to this backend (server.js) to fetch and send messages.
